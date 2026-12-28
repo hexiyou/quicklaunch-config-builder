@@ -488,4 +488,44 @@ dc('README_NOTES 补内置变量与两套设备指纹，回调默认值含 popup
   m.README_NOTES.some(n => /popup=native/.test(n.text)))
 console.log(`  → popup / 内置变量 / 指纹用例 ${dPass} 通过 / ${dFail} 失败`)
 
+/* ---------------------------------------------- 9. bindIp（绑定源 IP / libcurl 通道） */
+console.log('\n🌐 bindIp（绑定源 IP）检查：')
+let ePass = 0
+let eFail = 0
+const ec = (name, cond, extra) => {
+  if (cond) { ePass += 1; console.log('  ✅ ' + name) }
+  else { eFail += 1; console.log('  ❌ ' + name + (extra ? ' | ' + extra : '')); process.exitCode = 1 }
+}
+ec('ITEM_FIELDS 含 bindIp，webhook / download 共用',
+  !!m.ITEM_FIELD_MAP.bindIp && m.ITEM_FIELD_MAP.bindIp.applies.join(',') === 'webhook,download')
+ec('新建 webhook 条目不写 bindIp（缺省仍走 WinHttp）',
+  !('bindIp' in m.serializeItem(m.createItem('webhook'))) &&
+  !('bindIp' in m.serializeItem(m.createItem('download'))))
+ec('bindIp 空串：0 错误 0 提醒',
+  m.validateAll(itemWith({ bindIp: '' })).length === 0,
+  JSON.stringify(m.validateAll(itemWith({ bindIp: '' })).map(x => x.msg)))
+for (const ip of ['127.0.0.1', '192.168.1.3', '::1', 'fe80::1', '[::1]', 'fe80::1%12']) {
+  ec(`bindIp=${ip}：合法 IP，0 提醒`,
+    !itemWarns({ bindIp: ip }).some(x => x.field === 'bindIp'))
+}
+for (const bad of ['eth0', '192.168.1.999', 'not-an-ip', '10.0.0.1.2']) {
+  ec(`bindIp=${bad}：不像 IP → warn 且指向 curl 45`,
+    itemWarns({ bindIp: bad }).some(x => x.field === 'bindIp' && /curl 45/.test(x.msg)))
+}
+ec('bindIp 写成数字 → error（会被当成没写）',
+  m.validateAll(itemWith({ bindIp: 123 })).some(x => x.level === 'error' && x.field === 'bindIp'))
+const dlBind = m.stateFromJson({ items: [{
+  id: 'dl', name: '下载', type: 'download', target: 'https://example.com/a.bin', bindIp: '127.0.0.1'
+}] })
+ec('download 条目写 bindIp：导入→导出无损、0 校验问题',
+  same(m.buildConfig(dlBind).items[0].bindIp, '127.0.0.1') &&
+  m.validateAll(dlBind).length === 0,
+  JSON.stringify(m.validateAll(dlBind).map(x => x.msg)))
+ec('bindIp 文案写清 WinHttp / libcurl 切换与环境变量代理口径',
+  /WinHttp/.test(m.ITEM_FIELD_MAP.bindIp.desc) &&
+  /libcurl/.test(m.ITEM_FIELD_MAP.bindIp.desc) &&
+  /http_proxy/.test(m.ITEM_FIELD_MAP.bindIp.desc) &&
+  /不继承系统代理/.test(m.ITEM_FIELD_MAP.bindIp.desc))
+console.log(`  → bindIp 用例 ${ePass} 通过 / ${eFail} 失败`)
+
 console.log('\n完成。')

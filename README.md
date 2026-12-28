@@ -5,9 +5,10 @@
 **离线单文件**即可使用；另外附带两个**可选的附加功能**：把配置「提交到后端」（配合启动器已有的「拉取在线配置」做多机同步），
 以及「导入 config.json」的**合并模式**（按 ID 判重增量并入，可预览冲突、可撤销）。
 
-字段字典与上游 `wv2-launcher` 的 README / `ui/app.js` 保持同步，已覆盖到 **`d76e27b`**：
+字段字典与上游 `wv2-launcher` 的 README / `ui/app.js` 保持同步，已覆盖到 **`4f1edb4`**：
 `d48be68` 的顶层 `callback` 回调块、`03086ae` 的 `callback.popup`（共 6 个可选字段），
-以及 `713398e` / `d76e27b` 的内置变量 `{{@config}}` / `{{@fp}}` 与动态值 `{{#machine}}`（见 §3.4 / §3.5）。
+`713398e` / `d76e27b` 的内置变量 `{{@config}}` / `{{@fp}}` 与动态值 `{{#machine}}`（见 §3.4 / §3.5），
+以及 `4f1edb4` 的 `bindIp`（webhook / download 绑定源 IP，见 §3.6）。
 顺带对齐了 jsonfile 的 YAML/TOML、download 的 headers 动态值、`savePath` 缺省目录、
 `at` / `every` 宽松写法等几处文档口径。
 
@@ -58,7 +59,7 @@ quicklaunch-config-builder/
 │   └── components/            各编辑器；BackendPanel.vue = 云端提交，MultipartEditor.vue = 文件上传，
 │                              CallbackEditor.vue = 顶层 callback 回调块
 ├── scripts/
-│   ├── verify.mjs             模型层「导入→导出」无损回归 + 合并 23 + multipart 23 + callback 36 + 新特性 36 项用例
+│   ├── verify.mjs             模型层「导入→导出」无损回归 + 合并 23 + multipart 23 + callback 36 + 新特性 36 + bindIp 16 项用例
 │   ├── verify-backend.mjs     提交 / 鉴权链路的 Node 层回归
 │   ├── ui-check.mjs           无头浏览器交互回归（file:// + fetch 打桩，162 项）
 │   ├── e2e-check.mjs          真实跨域端到端（两个 HTTP 服务 + CDP 驱动浏览器）
@@ -74,13 +75,13 @@ quicklaunch-config-builder/
 **「四、配置说明」**（含 webhook / download / jsonfile / 模板变量 / 发送前展开的动态值）与
 **「七、定时调度」**，以及新增的**「回调：响应里带 `_ql_callback` 就执行本地动作」**一节；
 实现细节逐条核对 `wv2-launcher/ui/app.js` 的 `cbCfg()` / `cbPlan()` / `TPL_RE` / `builtinIssues()`
-归一化与模板逻辑，共结构化 **56 个字段**：
+归一化与模板逻辑，共结构化 **57 个字段**：
 
 | 区域 | 字段数 | 说明 |
 |---|---|---|
 | 顶层 | 5 | `name` / `version` / `items` / `groups` / `schedules`（另有第 6 个顶层键 `callback`，其 6 个子字段在下行单独统计） |
 | 顶层 `callback` | 6 | `enabled` / `max` / `maxDepth` / `allow` / `onQuiet` / `popup`（整块可选，见 §3.4） |
-| 条目 `items[]` | 27 | 8 种 `type`（app / cmd / url / folder / ahk / webhook / download / jsonfile）动态决定哪些字段可见 |
+| 条目 `items[]` | 28 | 8 种 `type`（app / cmd / url / folder / ahk / webhook / download / jsonfile）动态决定哪些字段可见 |
 | 参数 `params[]` | 7 | 交互参数子表，含 `{{变量}}` 支持 |
 | 分组 `groups[]` | 2 | |
 | 定时任务 `schedules[]` | 9 | `at` / `every` / `days` / `enabled` 等 |
@@ -92,6 +93,7 @@ quicklaunch-config-builder/
 
 **校验要点**：`id` 必填唯一且限 `[A-Za-z0-9_.-]`；`target` 按 type 校验（webhook / download 必须 http(s)）；
 `timeout > 0 且 ≤120`；`method` 限 6 种、`onExists` 限 skip/overwrite；
+`bindIp` 必须是字符串，非空时只认 IP 字面量（写成 `eth0` 这类网卡名或数字会分别给 warn / error）；
 `at` 为 `HH:MM(:SS)` 及范围、`every` 30 秒～30 天、`at`/`every` 二选一、`days` 只跟 `at`；
 布尔字段严格只认真/假（写字符串或数字会报错，因为程序会按缺省处理）；
 `accent` 颜色格式；`group` 引用检查；模板变量未声明直接报错、没声明 params 只警告，
@@ -301,6 +303,18 @@ folder / ahk / webhook / download / jsonfile），每个按钮下方是该类条
 > 内置变量不会被二次展开，注入时把 `{{#` 换成哨兵躲开 AHK 的 `HdrExpand`，收尾字节级复原。
 > **全文外发**：配置里的接口地址、token、路径都会发过去；`{{@fp}}` 不是秘密（算法在 JS 里，
 > 只有 `bound` 的盐藏得住）；两套指纹都含硬件特征，目标地址要可信。
+
+### 3.6 绑定源 IP：`bindIp`（对齐上游 `4f1edb4`）
+
+上游给 `webhook` / `download` 加了可选字段 `bindIp`（类似 `curl --interface`）。
+生成器在「HTTP 请求」分组里加了输入框：留空 / 不勾选 = 照旧走 WinHttp，填了 = 这条请求改走 libcurl 通道。
+
+- **只认 IP 字面量**：`192.168.1.3`、`::1`、`fe80::1%12` 都行；`eth0` 这类网卡名（Windows 上的 libcurl 不认）
+  、`192.168.1.999` 这类坏地址只给 **warn**（程序运行时才会报 `绑定源 IP 失败（curl 45）`），不拦导出；
+  写成数字 / 布尔则报 **error**（程序会当成没写，静默走 WinHttp，源地址就不对了）。
+- **代理口径不同**：WinHttp 走系统代理；`bindIp` 条目走 libcurl 通道，**不继承系统代理**，只认环境变量
+  `http_proxy` / `https_proxy` / `all_proxy` / `no_proxy` —— 字段说明里写明了这一点，避免误以为配了系统代理就生效。
+- 不写 `bindIp` 时不写入 JSON（`createItem` 不注入默认值），保证旧配置导出后逐字节不变。
 
 ---
 
@@ -621,7 +635,7 @@ npm run check
 
 | 层 | 脚本 | 覆盖 |
 |---|---|---|
-| 1 | `verify.mjs` | 把 `wv2-launcher/config.json` 导入再导出，`deepStrictEqual` 逐字段无损；真实配置跑校验 0 错 0 提醒；**合并引擎 23 项**（两种策略、无 ID、导入文件自身重复、`_key`/`_include`/`_extra`/`params`、输出开关、纯函数只读性、往返无损）；**multipart / 动态值 23 项**（三种写法 + `file` 别名逐字段往返、模板扫描、校验拦截、动态值不误判）；**callback / 文案口径 36 项**（缺省不写与键顺序、逐字段往返、坏值保留、6 类字段校验、合并保留、上游文案对齐）；**popup / 内置变量 / 设备指纹 36 项**（popup 四种合法值往返与别名回落、8 个内置键、模板正则与宽正则、拼错拦截、headers `.b64` 与 multipart 提醒、machine 清单、文案口径） |
+| 1 | `verify.mjs` | 把 `wv2-launcher/config.json` 导入再导出，`deepStrictEqual` 逐字段无损；真实配置跑校验 0 错 0 提醒；**合并引擎 23 项**（两种策略、无 ID、导入文件自身重复、`_key`/`_include`/`_extra`/`params`、输出开关、纯函数只读性、往返无损）；**multipart / 动态值 23 项**（三种写法 + `file` 别名逐字段往返、模板扫描、校验拦截、动态值不误判）；**callback / 文案口径 36 项**（缺省不写与键顺序、逐字段往返、坏值保留、6 类字段校验、合并保留、上游文案对齐）；**popup / 内置变量 / 设备指纹 36 项**（popup 四种合法值往返与别名回落、8 个内置键、模板正则与宽正则、拼错拦截、headers `.b64` 与 multipart 提醒、machine 清单、文案口径）；**bindIp 16 项**（webhook / download 共用、新建不写默认值、IPv4/IPv6 合法值、网卡名与坏地址 warn、非字符串 error、往返无损、文案口径） |
 | 2 | `verify-backend.mjs` | 编译期注入、URL 覆盖、提交门禁、端点体检、请求体/头、超时、CORS 错误分类、HMAC 签名与独立实现比对、自定义 provider |
 | 3 | `ui-check.mjs` | 无头 Chrome 交互（页签、类型切换、字段开关、速查表、**纵向类型 TAB 筛选**、提交面板、不发请求/发请求、状态提示、**导入三种模式、冲突预览只读、撤销与二次确认、解析失败不改数据**、**multipart 三种写法切换与 JSON 联动、导入自动识别写法、动态值口径**、**callback 开关 / 6 字段编辑（含 popup 别名）/ 校验提醒 / 导入结构化 / 合并保留 / 速查表**、**内置变量速查专章 / 插入下拉 / 拼错拦截**），共 162 项 |
 | 4 | `e2e-check.mjs` | 起两个不同端口的 HTTP 服务，CDP 驱动浏览器做**真实跨域** POST → OPTIONS 预检 → GET 回读，再对启用 HMAC 的实例验证签名/重放/篡改 |

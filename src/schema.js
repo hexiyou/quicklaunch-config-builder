@@ -311,6 +311,14 @@ export const ITEM_FIELDS = [
     doc: '四、配置说明 → webhook 类型 / download 类型'
   },
   {
+    key: 'bindIp', label: '绑定源 IP bindIp', kind: 'text', section: 'webhook', required: false,
+    default: '', applies: ['webhook', 'download'],
+    desc: '绑定源 IP（类似 curl --interface）。留空 / 不写：照旧走 WinHttp（不需要 DLL）；填了：这条请求改走 libcurl 通道（lib\\libcurl-x64.dll，由 AHK 直接调 DLL，不起 curl.exe 子进程）。Windows 上只认 IP 字面量（如 192.168.1.3），不认网卡名；不是本机地址时运行时报「绑定源 IP 失败：…（curl 45）」。走 libcurl 的条目只认环境变量 http_proxy / https_proxy / all_proxy / no_proxy，不继承系统代理。',
+    format: '字符串 · IP 字面量（IPv4 / IPv6）· 缺省留空 = WinHttp',
+    placeholder: '192.168.1.3',
+    doc: '四、配置说明 → webhook 类型 / 绑定源 IP（bindIp）与 libcurl 通道'
+  },
+  {
     key: 'jsonPath', label: '结果提取 jsonPath', kind: 'text', section: 'webhook', required: false,
     default: '', applies: ['webhook', 'jsonfile'],
     desc: '从响应 JSON（或本地 JSON 文件）里取值，如 data.items[0].name；取到就只显示这个值，面板按钮可切回「完整响应」。也支持 $.data.total 这类写法。取不到值时会把原因写在正文里。',

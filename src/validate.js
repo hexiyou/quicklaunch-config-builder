@@ -16,6 +16,14 @@ import { itemTemplateVars, itemBuiltinRefs } from './model.js'
 const ID_RE = /^[A-Za-z0-9_.-]+$/
 const COLOR_RE = /^(#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|rgba|hsl|hsla)\(.*\)|(?:transparent|currentColor|[a-z]+))$/i
 const AT_RE = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/
+const IPV4_RE = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
+
+/** Windows 上的 libcurl 只认 IP 字面量（IPv4 / IPv6，可带 [..] 与 %scope），不认网卡名 */
+function looksLikeIp(s) {
+  if (IPV4_RE.test(s)) return true
+  const core = String(s).replace(/^\[|\]$/g, '').replace(/%.*$/, '')
+  return core.includes(':') && /^[0-9a-fA-F:.]+$/.test(core) && core.split('::').length <= 2
+}
 const EVERY_RE = /^(\d+(?:\.\d+)?)\s*(s|m|h|秒|分|分钟|小时)?$/i
 const DAY_KEYS = new Set([
   ...DAY_OPTIONS.map(d => d.value),
@@ -219,6 +227,17 @@ export function validateAll(state) {
         case 'method':
           if (!HTTP_METHODS.includes(String(v).toUpperCase())) push('error', where, 'method', `method 只能是 ${HTTP_METHODS.join(' / ')}。`)
           break
+        case 'bindIp': {
+          if (typeof v !== 'string') {
+            push('error', where, 'bindIp', 'bindIp 必须是字符串（IP 字面量）；写成数字 / 布尔会被当成没写。')
+            break
+          }
+          const s = v.trim()
+          if (s && !looksLikeIp(s)) {
+            push('warn', where, 'bindIp', `「${v}」不像 IP 字面量（Windows 上的 libcurl 只认 IP，不认网卡名）；运行时会报绑定源 IP 失败（curl 45）。`)
+          }
+          break
+        }
         case 'onExists':
           if (!ON_EXISTS.some(o => o.value === v)) push('error', where, 'onExists', 'onExists 只能是 skip 或 overwrite。')
           break
