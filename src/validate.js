@@ -19,10 +19,86 @@ const AT_RE = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/
 const IPV4_RE = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
 
 /** Windows 上的 libcurl 只认 IP 字面量（IPv4 / IPv6，可带 [..] 与 %scope），不认网卡名 */
+function stripIpv6Bracket(s) {
+  return String(s || '').trim().replace(/^\[/, '').replace(/\]$/, '')
+}
 function looksLikeIp(s) {
-  if (IPV4_RE.test(s)) return true
-  const core = String(s).replace(/^\[|\]$/g, '').replace(/%.*$/, '')
+  const v = stripIpv6Bracket(s)
+  if (IPV4_RE.test(v)) return true
+  const core = v.replace(/%.*$/, '')
   return core.includes(':') && /^[0-9a-fA-F:.]+$/.test(core) && core.split('::').length <= 2
+}
+function looksLikeIpv6(s) {
+  const v = stripIpv6Bracket(s)
+  return !IPV4_RE.test(v) && v.includes(':') && /^[0-9a-fA-F:.]+$/.test(v.replace(/%.*$/, ''))
+}
+
+/**
+ * resolve 校验，口径对齐 wv2-launcher ui/app.js 的 parseResolve：
+ * 支持对象 {"host[:port]": "IP"} / 数组 ["host:port:IP"] / 单条字符串。
+ * 返回错误说明数组（与上游不同之处：target 能解析出主机时会顺手查「有没有匹配的 host:port」）。
+ */
+function resolveErrors(raw, target) {
+  const errs = []
+  if (raw == null || raw === '') return errs
+  const mScheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(String(target || '').trim())
+  const scheme = mScheme ? mScheme[1].toLowerCase() : ''
+  const defPort = scheme === 'https' ? 443 : (scheme === 'http' ? 80 : 0)
+  const seen = {}
+  const pairs = []
+  const add = (label, host, port, addr) => {
+    const h = String(host == null ? '' : host).trim().toLowerCase()
+    let p = String(port == null ? '' : port).trim()
+    const a = stripIpv6Bracket(addr)
+    if (!h || /[\s/?#@:\[\]]/.test(h)) { errs.push(`${label}：主机名不合法（${h}）`); return }
+    if (p === '') {
+      if (!defPort) { errs.push(`${label}：没写端口，且 target 不是 http(s) 地址，补不出默认端口`); return }
+      p = String(defPort)
+    }
+    if (!/^\d+$/.test(p) || Number(p) < 1 || Number(p) > 65535) { errs.push(`${label}：端口不合法（${p}）`); return }
+    if (!looksLikeIp(a)) { errs.push(`${label}：地址不是 IPv4 / IPv6 字面量（${a}）`); return }
+    const key = `${h}:${Number(p)}`
+    const line = `${key}:${looksLikeIpv6(a) ? `[${a}]` : a}`
+    if (seen[key] && seen[key] !== line) { errs.push(`${label}：同一个 ${key} 写了多个地址`); return }
+    if (!seen[key]) { seen[key] = line; pairs.push([h, Number(p)]) }
+  }
+  const parseLine = s => {
+    const t = String(s == null ? '' : s).trim()
+    if (!t) return
+    const p1 = t.indexOf(':')
+    const rest = p1 > 0 ? t.slice(p1 + 1) : ''
+    const p2 = rest.indexOf(':')
+    if (p1 < 1 || p2 < 1) { errs.push(`resolve 条目格式不对（${t}），应为 host:port:地址`); return }
+    add(`resolve「${t}」`, t.slice(0, p1), rest.slice(0, p2), rest.slice(p2 + 1))
+  }
+  if (Array.isArray(raw)) {
+    raw.forEach(x => parseLine(x))
+  } else if (typeof raw === 'object') {
+    Object.keys(raw).forEach(k => {
+      const key = String(k).trim()
+      const v = raw[k]
+      if (typeof v !== 'string') { errs.push(`resolve「${key}」：地址必须是字符串`); return }
+      const ci = key.indexOf(':')
+      if (ci >= 0) add(`resolve「${key}」`, key.slice(0, ci), key.slice(ci + 1), v)
+      else add(`resolve「${key}」`, key, '', v)
+    })
+  } else if (typeof raw === 'string') {
+    parseLine(raw)
+  } else {
+    errs.push('resolve 必须是对象、字符串数组或字符串。')
+  }
+  if (!errs.length && pairs.length) {
+    const mUrl = /^https?:\/\/(?:[^/?#@]*@)?(\[[^\]]+\]|[^/?#:]+)(?::(\d+))?/i.exec(String(target || '').trim())
+    if (mUrl && !mUrl[1].includes('{')) {
+      const host = mUrl[1].replace(/^\[|\]$/g, '').toLowerCase()
+      const schemeFromUrl = /^([a-z][a-z0-9+.-]*):/i.exec(String(target).trim())
+      const port = mUrl[2] ? Number(mUrl[2]) : ((schemeFromUrl && schemeFromUrl[1].toLowerCase() === 'https') ? 443 : 80)
+      if (!pairs.some(([h, p]) => h === host && p === port)) {
+        errs.push(`resolve 里没有匹配目标主机的条目：${host}:${port}（需要写成 ${host}:${port}:地址）`)
+      }
+    }
+  }
+  return errs
 }
 const EVERY_RE = /^(\d+(?:\.\d+)?)\s*(s|m|h|秒|分|分钟|小时)?$/i
 const DAY_KEYS = new Set([
@@ -226,6 +302,9 @@ export function validateAll(state) {
         }
         case 'method':
           if (!HTTP_METHODS.includes(String(v).toUpperCase())) push('error', where, 'method', `method 只能是 ${HTTP_METHODS.join(' / ')}。`)
+          break
+        case 'resolve':
+          for (const msg of resolveErrors(v, it.target)) push('error', where, 'resolve', msg)
           break
         case 'bindIp': {
           if (typeof v !== 'string') {

@@ -10,6 +10,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const mode = computed(() => Array.isArray(props.modelValue) ? 'array' : 'object')
+const isResolve = computed(() => props.fieldKey === 'resolve')
 const sep = computed(() => props.fieldKey === 'headers' ? ':' : '=')
 const rows = ref([])
 
@@ -43,7 +44,24 @@ function removeRow(i) { rows.value.splice(i, 1); changed() }
 function setMode(m) {
   if (m === mode.value) return
   if (m === 'array') {
-    emit('update:modelValue', rows.value.map(r => r.k ? `${r.k}${sep.value}${sep.value === ':' ? ' ' : ''}${r.v}` : r.v))
+    if (isResolve.value) {
+      emit('update:modelValue', rows.value
+        .map(r => r.k ? `${r.k.trim()}:${String(r.v).trim()}` : String(r.v).trim())
+        .filter(Boolean))
+    } else {
+      emit('update:modelValue', rows.value.map(r => r.k ? `${r.k}${sep.value}${sep.value === ':' ? ' ' : ''}${r.v}` : r.v))
+    }
+  } else if (isResolve.value) {
+    /* 数组项 host:port:地址 → 对象 { "host:port": "地址" }；按前两个冒号切，IPv6 地址里的冒号不误伤 */
+    const out = {}
+    rows.value.forEach(r => {
+      const s = String(r.k ? `${r.k}:${r.v}` : r.v).trim()
+      if (!s) return
+      const p1 = s.indexOf(':')
+      const p2 = p1 >= 0 ? s.indexOf(':', p1 + 1) : -1
+      if (p1 > 0 && p2 > 0) out[s.slice(0, p2)] = s.slice(p2 + 1)
+    })
+    emit('update:modelValue', out)
   } else {
     const out = {}
     rows.value.forEach(r => {
@@ -75,14 +93,20 @@ function insertDynamic() {
     <div class="row mb8">
       <div class="seg">
         <button :class="{ active: mode === 'object' }" @click="setMode('object')">对象 {"key":"value"}</button>
-        <button :class="{ active: mode === 'array' }" @click="setMode('array')">数组 ["a=1"]</button>
+        <button :class="{ active: mode === 'array' }" @click="setMode('array')">{{ isResolve ? '数组 ["host:port:IP"]' : '数组 ["a=1"]' }}</button>
       </div>
       <button class="btn sm" @click="addRow()">+ 添加一行</button>
     </div>
 
     <div v-for="(r, i) in rows" :key="i" class="kv-row" :class="{ single: mode === 'array' }">
-      <input v-if="mode === 'object'" class="input mono" :value="r.k" placeholder="键名 / Header 名" @input="e => { r.k = e.target.value; changed() }" />
-      <input class="input mono" :value="r.v" :placeholder="mode === 'array' ? (fieldKey === 'headers' ? 'Name: Value' : 'a=1') : '值（支持模板变量）'" @input="e => { r.v = e.target.value; changed() }" />
+      <input v-if="mode === 'object'" class="input mono" :value="r.k"
+        :placeholder="isResolve ? '主机名 或 主机名:端口' : '键名 / Header 名'"
+        @input="e => { r.k = e.target.value; changed() }" />
+      <input class="input mono" :value="r.v"
+        :placeholder="mode === 'array'
+          ? (isResolve ? 'host:port:IP（如 api.example.com:443:127.0.0.1）' : (fieldKey === 'headers' ? 'Name: Value' : 'a=1'))
+          : (isResolve ? 'IP 地址（IPv4 / IPv6）' : '值（支持模板变量）')"
+        @input="e => { r.v = e.target.value; changed() }" />
       <button class="btn sm icon danger" title="删除这一行" @click="removeRow(i)">×</button>
     </div>
     <div v-if="!rows.length" class="muted fs11">暂无内容；点「添加一行」开始，或切换成另一种写法。</div>

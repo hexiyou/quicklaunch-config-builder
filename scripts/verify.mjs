@@ -528,4 +528,68 @@ ec('bindIp 文案写清 WinHttp / libcurl 切换与环境变量代理口径',
   /不继承系统代理/.test(m.ITEM_FIELD_MAP.bindIp.desc))
 console.log(`  → bindIp 用例 ${ePass} 通过 / ${eFail} 失败`)
 
+/* ---------------------------------------------- 10. resolve（域名解析指向 / curl --resolve） */
+console.log('\n🧭 resolve（域名解析指向）检查：')
+let fPass = 0
+let fFail = 0
+const fc = (name, cond, extra) => {
+  if (cond) { fPass += 1; console.log('  ✅ ' + name) }
+  else { fFail += 1; console.log('  ❌ ' + name + (extra ? ' | ' + extra : '')); process.exitCode = 1 }
+}
+const resErrs = (extra, base) => m.validateAll(m.stateFromJson({ items: [{
+  id: 'rs', name: '解析', type: 'webhook', target: 'https://api.example.com/snapshot', ...(base || {}), ...extra
+}] })).filter(x => x.field === 'resolve')
+fc('ITEM_FIELDS 含 resolve，webhook / download 共用，kind=kv',
+  !!m.ITEM_FIELD_MAP.resolve && m.ITEM_FIELD_MAP.resolve.applies.join(',') === 'webhook,download' &&
+  m.ITEM_FIELD_MAP.resolve.kind === 'kv')
+fc('新建条目默认不写 resolve（缺省仍走 WinHttp）',
+  !('resolve' in m.serializeItem(m.createItem('webhook'))) &&
+  !('resolve' in m.serializeItem(m.createItem('download'))))
+fc('对象写法（省略端口，https 补 443）：0 错误',
+  resErrs({ resolve: { 'api.example.com': '127.0.0.1' } }).length === 0,
+  JSON.stringify(resErrs({ resolve: { 'api.example.com': '127.0.0.1' } }).map(x => x.msg)))
+fc('对象写法带端口 + IPv6（含 %scope）：0 错误',
+  resErrs({ resolve: { 'api.example.com:443': '::1' } }).length === 0 &&
+  resErrs({ resolve: { 'api.example.com': 'fe80::1%12' } }).length === 0,
+  JSON.stringify(resErrs({ resolve: { 'api.example.com:443': '::1' } }).map(x => x.msg)))
+fc('数组写法（curl 风格）+ 重定向附加主机：0 错误',
+  resErrs({ resolve: ['api.example.com:443:127.0.0.1', 'login.example.com:443:[::1]'] }).length === 0)
+fc('单条字符串写法：0 错误',
+  resErrs({ resolve: 'api.example.com:443:127.0.0.1' }).length === 0)
+fc('download 条目也能用 resolve：0 错误',
+  m.validateAll(m.stateFromJson({ items: [{
+    id: 'rsd', name: '下载解析', type: 'download', target: 'https://api.example.com/a.bin',
+    resolve: { 'api.example.com': '127.0.0.1' }
+  }] })).filter(x => x.field === 'resolve').length === 0)
+fc('host:port 对不上 target → error（会静默走 DNS）',
+  resErrs({ resolve: { 'other.example.com': '127.0.0.1' } }).some(x => /没有匹配目标主机的条目/.test(x.msg)),
+  JSON.stringify(resErrs({ resolve: { 'other.example.com': '127.0.0.1' } }).map(x => x.msg)))
+fc('地址不是 IP（localhost）→ error',
+  resErrs({ resolve: { 'api.example.com': 'localhost' } }).some(x => /地址不是 IPv4 \/ IPv6 字面量/.test(x.msg)))
+fc('数组条目缺一段 → error 格式不对',
+  resErrs({ resolve: ['api.example.com:127.0.0.1'] }).some(x => /格式不对/.test(x.msg)))
+fc('端口越界 → error',
+  resErrs({ resolve: { 'api.example.com:70000': '127.0.0.1' } }).some(x => /端口不合法/.test(x.msg)))
+fc('同一 host:port 两个地址 → error',
+  resErrs({ resolve: ['api.example.com:443:127.0.0.1', 'api.example.com:443:127.0.0.2'] })
+    .some(x => /写了多个地址/.test(x.msg)))
+fc('对象的值不是字符串 → error',
+  resErrs({ resolve: { 'api.example.com': 123 } }).some(x => /地址必须是字符串/.test(x.msg)))
+const rsObj = m.stateFromJson({ items: [{
+  id: 'rso', name: '解析', type: 'webhook', target: 'https://api.example.com/x',
+  resolve: { 'api.example.com:443': '127.0.0.1' }
+}] })
+fc('对象写法 导入→导出逐字段无损', same(m.buildConfig(rsObj).items[0].resolve, { 'api.example.com:443': '127.0.0.1' }))
+const rsArr = m.stateFromJson({ items: [{
+  id: 'rsa', name: '解析', type: 'webhook', target: 'https://api.example.com/x',
+  resolve: ['api.example.com:443:127.0.0.1']
+}] })
+fc('数组写法 导入→导出逐字段无损', same(m.buildConfig(rsArr).items[0].resolve, ['api.example.com:443:127.0.0.1']))
+fc('resolve 文案写清 WinHttp / libcurl / 不继承系统代理 / 可与 bindIp 同用',
+  /WinHttp/.test(m.ITEM_FIELD_MAP.resolve.desc) &&
+  /libcurl/.test(m.ITEM_FIELD_MAP.resolve.desc) &&
+  /不继承系统代理/.test(m.ITEM_FIELD_MAP.resolve.desc) &&
+  /bindIp/.test(m.ITEM_FIELD_MAP.resolve.desc))
+console.log(`  → resolve 用例 ${fPass} 通过 / ${fFail} 失败`)
+
 console.log('\n完成。')

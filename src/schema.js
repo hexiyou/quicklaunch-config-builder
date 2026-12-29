@@ -319,6 +319,13 @@ export const ITEM_FIELDS = [
     doc: '四、配置说明 → webhook 类型 / 绑定源 IP（bindIp）与 libcurl 通道'
   },
   {
+    key: 'resolve', label: '域名解析指向 resolve', kind: 'kv', section: 'webhook', required: false,
+    default: null, applies: ['webhook', 'download'],
+    desc: '域名解析指向（类似 curl --resolve）：把目标主机名+端口固定解析到指定 IP，但 Host 头、HTTPS 的 SNI 与证书校验仍按原主机名走。留空 / 不写：走 WinHttp；写了：这条请求改走 libcurl 通道（CURLOPT_RESOLVE，lib\\libcurl-x64.dll）。Windows 上地址只认 IPv4 / IPv6 字面量；host:port 必须与 target 对上（端口省略时按 target 协议补 443 / 80），否则运行时报错。不继承系统代理，只认 http_proxy / https_proxy / all_proxy / no_proxy 环境变量。可与 bindIp 同时使用。',
+    format: '对象 {"host:port":"IP"} / 字符串数组 ["host:port:IP"] / 单条字符串 · 端口省略按 target 协议补 443 / 80',
+    doc: '四、配置说明 → webhook 类型 / 域名解析指向（resolve，等价 curl --resolve）'
+  },
+  {
     key: 'jsonPath', label: '结果提取 jsonPath', kind: 'text', section: 'webhook', required: false,
     default: '', applies: ['webhook', 'jsonfile'],
     desc: '从响应 JSON（或本地 JSON 文件）里取值，如 data.items[0].name；取到就只显示这个值，面板按钮可切回「完整响应」。也支持 $.data.total 这类写法。取不到值时会把原因写在正文里。',
